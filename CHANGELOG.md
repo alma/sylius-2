@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.2.0 - 2026-12-14
+
+### 🚀 New Features
+
+- feat(category-exclusion): limit the exclusion message to 150 characters
+- feat(checkout): outline the selected plan badge
+
+### 🐛 Bug Fixes
+
+- fix(module-configuration): hide fee plans not allowed by Alma
+
+#### Contributors
+
+@webaaz
+
 ## v1.1.0 - 2026-11-27
 
 ### Changes

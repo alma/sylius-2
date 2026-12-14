@@ -17,6 +17,7 @@ use Sylius\Component\Core\Model\OrderInterface;
 use Sylius\Component\Core\Model\ShipmentInterface;
 use Sylius\Component\Core\OrderShippingStates;
 use Sylius\Component\Payment\Model\PaymentInterface;
+use Sylius\Component\Shipping\Model\ShippingMethodTranslationInterface;
 
 class OrderInformationSender
 {
@@ -142,7 +143,8 @@ class OrderInformationSender
     {
         $method = $shipment->getMethod();
         $locale = $order->getChannel()?->getDefaultLocale()?->getCode();
-        $name = $locale !== null ? $method?->getTranslations()->get($locale)?->getName() : null;
+        $translation = $locale !== null ? $method?->getTranslations()->get($locale) : null;
+        $name = $translation instanceof ShippingMethodTranslationInterface ? $translation->getName() : null;
 
         return $name !== null && $name !== '' ? $name : (string) $method?->getCode();
     }
