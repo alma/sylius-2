@@ -29,6 +29,7 @@ class AlmaPaymentMethodResolver implements ResetInterface
     /** @var array<string, AlmaConfiguration> */
     private array $configurations = [];
 
+    /** @param PaymentMethodRepositoryInterface<BasePaymentMethodInterface> $paymentMethodRepository */
     public function __construct(
         private readonly PaymentMethodRepositoryInterface $paymentMethodRepository,
     ) {
@@ -55,7 +56,7 @@ class AlmaPaymentMethodResolver implements ResetInterface
         );
     }
 
-    public function getConfigurationOf(PaymentMethodInterface $paymentMethod): AlmaConfiguration
+    public function getConfigurationOf(BasePaymentMethodInterface $paymentMethod): AlmaConfiguration
     {
         return $this->buildConfiguration($paymentMethod->getGatewayConfig()?->getConfig() ?? []);
     }
@@ -181,7 +182,7 @@ class AlmaPaymentMethodResolver implements ResetInterface
     }
 
     /**
-     * @return array<string, array<string, mixed>>|null
+     * @return array<mixed>|null
      */
     private function nullableArray(mixed $value): ?array
     {

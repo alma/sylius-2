@@ -20,6 +20,7 @@ use Symfony\Component\Form\FormEvents;
  * is complete at first paint; the Twig hook scoped to gateway factory `alma`
  * is what prevents the radios from leaking into other methods' UI.
  */
+/** @extends AbstractType<mixed> */
 final class AlmaPaymentDetailsType extends AbstractType
 {
     public function __construct(

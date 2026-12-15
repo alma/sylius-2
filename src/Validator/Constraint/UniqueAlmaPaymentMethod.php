@@ -14,7 +14,7 @@ final class UniqueAlmaPaymentMethod extends Constraint
 {
     public string $message = 'alma_sylius.form.error.channel_already_has_alma_payment_method';
 
-    public function getTargets(): string|array
+    public function getTargets(): string
     {
         return self::CLASS_CONSTRAINT;
     }

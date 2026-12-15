@@ -88,6 +88,7 @@ final class AlmaSyliusExtension extends AbstractResourceExtension implements Pre
         return '@AlmaSyliusPlugin/src/Migrations';
     }
 
+    /** @return list<string> */
     protected function getNamespacesOfMigrationsExecutedBefore(): array
     {
         return [
