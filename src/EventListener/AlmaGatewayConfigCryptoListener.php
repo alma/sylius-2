@@ -115,6 +115,7 @@ final class AlmaGatewayConfigCryptoListener
             : $value);
     }
 
+    /** @phpstan-assert-if-true GatewayConfigInterface $entity */
     private function isAlmaGatewayConfig(mixed $entity): bool
     {
         return $entity instanceof GatewayConfigInterface

@@ -43,7 +43,7 @@ final class AlmaRefundStep implements UnitsRefundedProcessStepInterface
         }
 
         $order = $this->orderRepository->findOneByNumber($unitsRefunded->orderNumber());
-        $almaPayment = $order === null ? null : $this->almaPaidPaymentFinder->find($order);
+        $almaPayment = $order instanceof OrderInterface ? $this->almaPaidPaymentFinder->find($order) : null;
         if ($almaPayment === null) {
             throw new \LogicException(sprintf('Cannot refund with Alma: order "%s" was not paid with Alma.', $unitsRefunded->orderNumber()));
         }

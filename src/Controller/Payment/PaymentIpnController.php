@@ -15,7 +15,7 @@ use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\Routing\Annotation\Route;
+use Symfony\Component\Routing\Attribute\Route;
 
 /**
  * Public IPN endpoint hit by Alma server-to-server to notify of a payment
@@ -72,8 +72,9 @@ final class PaymentIpnController
 
         $params = $request->query->all();
         unset($params[self::SIGNATURE_QUERY_PARAM]);
+        $signedParams = array_filter($params, is_string(...));
 
-        if (!$this->signatureVerifier->verify($signature, $params, $reference)) {
+        if ($signedParams !== $params || !$this->signatureVerifier->verify($signature, $signedParams, $reference)) {
             $this->logger->warning('alma.ipn.signature_invalid');
 
             return new Response('', Response::HTTP_UNAUTHORIZED);

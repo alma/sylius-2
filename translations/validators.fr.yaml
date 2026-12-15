@@ -4,4 +4,5 @@ alma_sylius:
             channel_already_has_alma_payment_method: 'Ces canaux utilisent déjà une autre méthode de paiement Alma : %channels%. Modifiez plutôt cette méthode de paiement, ou retirez ces canaux.'
             display_title_required: Le titre du groupe est obligatoire.
             exclusion_message_required: Le message d'exclusion est obligatoire.
+            exclusion_message_too_long: Le message d'exclusion doit faire 150 caractères au plus.
             cart_widget_transition_delay: Le délai doit être un nombre entier supérieur ou égal à -1.

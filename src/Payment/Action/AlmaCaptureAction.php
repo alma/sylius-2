@@ -70,11 +70,14 @@ final class AlmaCaptureAction implements ActionInterface
         }
 
         $order = $payment->getOrder();
-        if ($order !== null && AlreadyPaidOrder::is($order)) {
+        if ($order === null) {
+            throw new \LogicException('Cannot create Alma payment: the payment has no order.');
+        }
+        if (AlreadyPaidOrder::is($order)) {
             throw new HttpRedirect($this->urlGenerator->generate('sylius_shop_order_thank_you', [], UrlGeneratorInterface::ABSOLUTE_URL));
         }
 
-        $channel = $order?->getChannel();
+        $channel = $order->getChannel();
         $configuration = $this->configurationResolver->getConfiguration($channel);
         $unified = $configuration->isUnifiedPaymentButtonEnabled();
         $inPage = $configuration->isInPageEnabled() && !$unified;
@@ -95,7 +98,7 @@ final class AlmaCaptureAction implements ActionInterface
             if ($eligiblePlanKeys === []) {
                 $this->logger->warning('alma.payment.no_eligible_plan', [
                     'mode' => $mode,
-                    'order' => $order?->getId(),
+                    'order' => $order->getId(),
                     'amount' => $payment->getAmount(),
                 ]);
                 $this->handleCreateFailure($payment, false);
@@ -127,7 +130,7 @@ final class AlmaCaptureAction implements ActionInterface
         } catch (PaymentEndpointException $e) {
             $this->logger->error('alma.payment.create_failure', [
                 'mode' => $mode,
-                'order' => $order?->getId(),
+                'order' => $order->getId(),
                 'amount' => $payment->getAmount(),
                 'in_page' => $inPage,
                 'exception' => $e::class,
@@ -156,7 +159,7 @@ final class AlmaCaptureAction implements ActionInterface
             $almaPayment->getId(),
             $mode,
             $payment,
-            $payment->getOrder(),
+            $order,
             $planKey,
             $inPage ? AlmaPaymentReference::ORIGIN_IN_PAGE : AlmaPaymentReference::ORIGIN_OFF_SITE,
         );
@@ -164,7 +167,7 @@ final class AlmaCaptureAction implements ActionInterface
         $this->entityManager->flush();
 
         if ($inPage) {
-            throw new HttpRedirect($this->urlGenerator->generate('sylius_shop_order_show', ['tokenValue' => $order?->getTokenValue(), InPageModal::QUERY_PARAMETER => $almaPayment->getId()], UrlGeneratorInterface::ABSOLUTE_URL));
+            throw new HttpRedirect($this->urlGenerator->generate('sylius_shop_order_show', ['tokenValue' => $order->getTokenValue(), InPageModal::QUERY_PARAMETER => $almaPayment->getId()], UrlGeneratorInterface::ABSOLUTE_URL));
         }
 
         throw new HttpRedirect($almaPayment->getUrl());

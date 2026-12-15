@@ -35,6 +35,6 @@ class AlmaPaymentReferenceRepository extends ServiceEntityRepository
      */
     public function findByOrder(OrderInterface $order): array
     {
-        return array_values($this->findBy(['syliusOrder' => $order], ['id' => 'ASC']));
+        return $this->findBy(['syliusOrder' => $order], ['id' => 'ASC']);
     }
 }

@@ -8,7 +8,7 @@ use Alma\Sylius\Payment\AlmaPaymentDetailsKeys;
 use Alma\Sylius\Repository\AlmaPaymentReferenceRepository;
 use Alma\Sylius\Resolver\AlmaPaymentMethodResolver;
 use Sylius\Component\Core\Model\OrderInterface;
-use Sylius\Component\Core\Model\PaymentInterface;
+use Sylius\Component\Payment\Model\PaymentInterface;
 
 class OrderAlmaPaymentsProvider
 {

@@ -33,9 +33,7 @@ final class CmsFeaturesProvider
 
     public function provide(PaymentMethodInterface $paymentMethod, AlmaConfiguration $configuration): CmsFeaturesDto
     {
-        $sortedPaymentMethods = array_values(
-            $this->paymentMethodRepository->findBy([], ['position' => 'ASC', 'id' => 'ASC']),
-        );
+        $sortedPaymentMethods = $this->paymentMethodRepository->findBy([], ['position' => 'ASC', 'id' => 'ASC']);
 
         return new CmsFeaturesDto([
             'alma_enabled' => $paymentMethod->isEnabled(),

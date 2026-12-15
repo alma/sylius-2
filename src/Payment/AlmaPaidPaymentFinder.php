@@ -16,7 +16,8 @@ class AlmaPaidPaymentFinder
     {
         foreach ($order->getPayments() as $payment) {
             if (
-                \in_array($payment->getState(), self::PAID_STATES, true)
+                $payment instanceof PaymentInterface
+                && \in_array($payment->getState(), self::PAID_STATES, true)
                 && $payment->getMethod()?->getGatewayConfig()?->getFactoryName() === AlmaPaymentMethodResolver::GATEWAY_FACTORY_NAME
                 && \is_string($payment->getDetails()[AlmaPaymentDetailsKeys::PAYMENT_ID] ?? null)
             ) {

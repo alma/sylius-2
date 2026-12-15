@@ -32,11 +32,22 @@ alma_sylius:
     resource: '@AlmaSyliusPlugin/config/routes/payment.yaml'
 ```
 
-Then clear the cache:
+Create the plugin tables, then clear the cache:
 
 ```bash
+php bin/console doctrine:migrations:migrate
 php bin/console cache:clear
 ```
+
+## Upgrading
+
+```bash
+composer update alma/sylius-2-payment
+php bin/console doctrine:migrations:migrate
+php bin/console cache:clear
+```
+
+Run the migrations before your shop takes orders: until then, the Alma payment step fails.
 
 ## Configuration
 
@@ -48,8 +59,11 @@ php bin/console cache:clear
 ## Features
 
 - **Eligibility at checkout** — Alma is offered only when the cart is eligible, with the available installment plans for the customer to choose from.
-- **Off-site payment** — the customer is redirected to Alma's payment page and back to your shop after completing (or cancelling) the payment.
-- **Refunds** — refund an order through the native Sylius admin; the refund is propagated to Alma automatically.
+- **Payment** — on Alma's payment page, in a modal over your shop (In-Page), or behind a single unified payment button.
+- **Widgets** — the eligible plans on the product and cart pages.
+- **Category exclusion** — no Alma for products of the categories you exclude.
+- **Configuration per channel** — Alma account and settings per channel; in Test mode, Alma is shown to admins only.
+- **Refunds** — full refunds from the Sylius admin, partial and multiple refunds with `sylius/refund-plugin`.
 
 ## Support
 

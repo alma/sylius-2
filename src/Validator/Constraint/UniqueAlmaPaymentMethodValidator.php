@@ -14,6 +14,7 @@ use Symfony\Component\Validator\Exception\UnexpectedValueException;
 
 final class UniqueAlmaPaymentMethodValidator extends ConstraintValidator
 {
+    /** @param PaymentMethodRepositoryInterface<\Sylius\Component\Payment\Model\PaymentMethodInterface> $paymentMethodRepository */
     public function __construct(
         private readonly PaymentMethodRepositoryInterface $paymentMethodRepository,
     ) {

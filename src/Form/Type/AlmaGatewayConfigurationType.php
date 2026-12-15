@@ -14,6 +14,7 @@ use Alma\Sylius\Checkout\GroupDisplayTextsResolver;
 use Alma\Sylius\Checkout\PlanGroup;
 use Alma\Sylius\Entity\AlmaConfiguration;
 use Alma\Sylius\Exclusion\ExclusionMessageResolver;
+use Doctrine\ORM\EntityManagerInterface;
 use Sylius\Component\Locale\Provider\LocaleProviderInterface;
 use Sylius\Component\Payment\Model\GatewayConfigInterface;
 use Symfony\Component\Form\AbstractType;
@@ -28,6 +29,7 @@ use Symfony\Component\Form\FormEvents;
 use Symfony\Component\Form\FormInterface;
 use Symfony\Component\Form\FormView;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Validator\Constraints\GreaterThanOrEqual;
 use Symfony\Component\Validator\Constraints\Length;
@@ -44,7 +46,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * Event lifecycle (cf. canonical specs/module-configuration + specs-sylius/module-configuration):
  *
  * - PRE_SET_DATA: fetch fresh fee plans from Alma using the persisted active-mode
- *   key; inject per-plan dynamic fields (enable + min/max override); snapshot the
+ *   key and persist them when they changed; inject per-plan dynamic fields (enable + min/max override); snapshot the
  *   previous config so PRE_SUBMIT can restore failed fields.
  * - PRE_SUBMIT: validate newly-submitted API keys, run the cross-merchant check,
  *   restore failed fields to their previously persisted value in the RAW data,
@@ -63,11 +65,13 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * Encryption is handled by {@see \Alma\Sylius\EventListener\AlmaGatewayConfigCryptoListener}
  * at the Doctrine layer — the form sees and writes cleartext keys.
  */
+/** @extends AbstractType<array<string, mixed>> */
 final class AlmaGatewayConfigurationType extends AbstractType
 {
     private const DEFAULT_FEE_PLAN_KEY = 'general_3_0_0';
     private const DISPLAY_TITLE_MAX_LENGTH = 50;
     private const DISPLAY_DESCRIPTION_MAX_LENGTH = 150;
+    private const EXCLUSION_MESSAGE_MAX_LENGTH = 150;
 
     public function __construct(
         private readonly ApiKeyValidator $apiKeyValidator,
@@ -77,6 +81,7 @@ final class AlmaGatewayConfigurationType extends AbstractType
         private readonly GroupDisplayTextsResolver $displayTextsResolver,
         private readonly LocaleProviderInterface $localeProvider,
         private readonly ExclusionMessageResolver $exclusionMessageResolver,
+        private readonly EntityManagerInterface $entityManager,
     ) {
     }
 
@@ -179,7 +184,11 @@ final class AlmaGatewayConfigurationType extends AbstractType
                 $config = $this->withCartWidgetDefaults($config);
                 $previousConfig = $config;
 
-                $latestFeePlans = $this->refreshFeePlans($config);
+                $freshFeePlans = $this->fetchFeePlans($config);
+                if ($freshFeePlans !== null) {
+                    $this->persistFeePlans($event->getForm(), $freshFeePlans);
+                }
+                $latestFeePlans = $freshFeePlans ?? $this->fallbackFeePlans($config);
                 $config['fee_plans'] = $latestFeePlans;
 
                 $this->addFeePlanOverrideFields(
@@ -292,7 +301,11 @@ final class AlmaGatewayConfigurationType extends AbstractType
                     ? $latestFeePlans
                     : ($previousConfig['fee_plans'] ?? []);
 
-                [$overrides, $warnings] = $this->collectOverrides($event->getForm(), $data['fee_plans'] ?? []);
+                [$overrides, $warnings] = $this->collectOverrides(
+                    $event->getForm(),
+                    $data['fee_plans'],
+                    $previousConfig['fee_plan_overrides'] ?? [],
+                );
 
                 if (
                     $data['merchant_id'] !== null
@@ -325,7 +338,7 @@ final class AlmaGatewayConfigurationType extends AbstractType
             function (FormEvent $event) use (&$deferredErrors, &$deferredFlash): void {
                 $form = $event->getForm();
 
-                foreach ($deferredErrors['fields'] ?? [] as $field => $message) {
+                foreach ($deferredErrors['fields'] as $field => $message) {
                     if ($form->has($field)) {
                         $form->get($field)->addError(new FormError($this->translator->trans($message)));
                     }
@@ -342,8 +355,10 @@ final class AlmaGatewayConfigurationType extends AbstractType
 
                 if ($deferredFlash !== []) {
                     $session = $this->requestStack->getSession();
-                    foreach ($deferredFlash as $flash) {
-                        $session->getFlashBag()->add('warning', $flash);
+                    if ($session instanceof FlashBagAwareSessionInterface) {
+                        foreach ($deferredFlash as $flash) {
+                            $session->getFlashBag()->add('warning', $flash);
+                        }
                     }
                 }
             },
@@ -369,6 +384,7 @@ final class AlmaGatewayConfigurationType extends AbstractType
      * Sylius has no installation record besides the Alma PaymentMethod itself:
      * only its creation form stands for a new installation. A persisted config
      * missing the key was saved before the setting existed and stays off-site.
+     * @param FormInterface<mixed> $form
      */
     private function isCreationForm(FormInterface $form): bool
     {
@@ -406,34 +422,98 @@ final class AlmaGatewayConfigurationType extends AbstractType
      */
     private function refreshFeePlans(array $config): array
     {
-        $mode = \in_array($config['api_mode'] ?? null, AlmaConfiguration::MODES, true)
-            ? (string) $config['api_mode']
-            : AlmaConfiguration::MODE_TEST;
-        $key = $mode === AlmaConfiguration::MODE_LIVE
-            ? $this->nonEmptyString($config['api_key_live'] ?? null)
-            : $this->nonEmptyString($config['api_key_test'] ?? null);
+        return $this->fetchFeePlans($config) ?? $this->fallbackFeePlans($config);
+    }
 
+    /**
+     * @param array<string, mixed> $config
+     *
+     * @return array<string, array<string, mixed>>|null
+     */
+    private function fetchFeePlans(array $config): ?array
+    {
+        $key = $this->activeModeKey($config);
         if ($key === null) {
-            return [];
+            return null;
         }
 
         try {
-            return $this->feePlansFetcher->fetch($key, $mode);
+            return $this->feePlansFetcher->fetch($key, $this->activeMode($config));
         } catch (FeePlansFetchFailedException) {
-            /** @var array<string, array<string, mixed>> $persisted */
-            $persisted = \is_array($config['fee_plans'] ?? null) ? $config['fee_plans'] : [];
-
-            return $persisted;
+            return null;
         }
     }
 
     /**
+     * @param array<string, mixed> $config
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function fallbackFeePlans(array $config): array
+    {
+        if ($this->activeModeKey($config) === null) {
+            return [];
+        }
+
+        /** @var array<string, array<string, mixed>> $persisted */
+        $persisted = \is_array($config['fee_plans'] ?? null) ? $config['fee_plans'] : [];
+
+        return $persisted;
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    private function activeMode(array $config): string
+    {
+        return \in_array($config['api_mode'] ?? null, AlmaConfiguration::MODES, true)
+            ? (string) $config['api_mode']
+            : AlmaConfiguration::MODE_TEST;
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    private function activeModeKey(array $config): ?string
+    {
+        return $this->activeMode($config) === AlmaConfiguration::MODE_LIVE
+            ? $this->nonEmptyString($config['api_key_live'] ?? null)
+            : $this->nonEmptyString($config['api_key_test'] ?? null);
+    }
+
+    /**
+     * @param FormInterface<mixed> $form
+     * @param array<string, array<string, mixed>> $feePlans
+     */
+    private function persistFeePlans(FormInterface $form, array $feePlans): void
+    {
+        $gatewayConfig = $form->getParent()?->getData();
+        if (!$gatewayConfig instanceof GatewayConfigInterface || $gatewayConfig->getId() === null) {
+            return;
+        }
+
+        $stored = $gatewayConfig->getConfig();
+        if (($stored['fee_plans'] ?? null) === $feePlans) {
+            return;
+        }
+
+        $stored['fee_plans'] = $feePlans;
+        $gatewayConfig->setConfig($stored);
+        $this->entityManager->flush();
+    }
+
+    /**
+     * @param FormInterface<mixed> $form
      * @param array<string, array<string, mixed>> $feePlans
      * @param array<string, array<string, mixed>> $overrides
      */
     private function addFeePlanOverrideFields(FormInterface $form, array $feePlans, array $overrides): void
     {
         foreach ($feePlans as $planKey => $apiPlan) {
+            if (($apiPlan['allowed'] ?? false) !== true) {
+                continue;
+            }
+
             $override = $overrides[$planKey] ?? [];
             $apiMin = (int) ($apiPlan['min_purchase_amount'] ?? 0);
             $apiMax = (int) ($apiPlan['max_purchase_amount'] ?? 0);
@@ -462,6 +542,7 @@ final class AlmaGatewayConfigurationType extends AbstractType
     }
 
     /**
+     * @param FormInterface<mixed> $form
      * @param array<string, array<string, array<string, mixed>>> $displayTexts
      */
     private function addDisplayTextFields(FormInterface $form, array $displayTexts): void
@@ -478,8 +559,8 @@ final class AlmaGatewayConfigurationType extends AbstractType
                     'data' => $text->title,
                     'label' => false,
                     'constraints' => [
-                        new NotBlank(message: 'alma_sylius.form.error.display_title_required'),
-                        new Length(max: self::DISPLAY_TITLE_MAX_LENGTH),
+                        new NotBlank(message: 'alma_sylius.form.error.display_title_required', groups: ['Default', 'sylius']),
+                        new Length(max: self::DISPLAY_TITLE_MAX_LENGTH, groups: ['Default', 'sylius']),
                     ],
                     'attr' => ['maxlength' => self::DISPLAY_TITLE_MAX_LENGTH],
                 ]);
@@ -489,7 +570,7 @@ final class AlmaGatewayConfigurationType extends AbstractType
                     'data' => $text->description,
                     'label' => false,
                     'constraints' => [
-                        new Length(max: self::DISPLAY_DESCRIPTION_MAX_LENGTH),
+                        new Length(max: self::DISPLAY_DESCRIPTION_MAX_LENGTH, groups: ['Default', 'sylius']),
                     ],
                     'attr' => [
                         'maxlength' => self::DISPLAY_DESCRIPTION_MAX_LENGTH,
@@ -512,6 +593,7 @@ final class AlmaGatewayConfigurationType extends AbstractType
     }
 
     /**
+     * @param FormInterface<mixed> $form
      * @return array<string, array<string, array{title: string, description: string|null}>>
      */
     private function collectDisplayTexts(FormInterface $form): array
@@ -538,6 +620,7 @@ final class AlmaGatewayConfigurationType extends AbstractType
     }
 
     /**
+     * @param FormInterface<mixed> $form
      * @param array<string, mixed> $exclusionMessages
      */
     private function addExclusionMessageFields(FormInterface $form, array $exclusionMessages): void
@@ -551,12 +634,15 @@ final class AlmaGatewayConfigurationType extends AbstractType
                 // The PaymentMethod admin form validates the `sylius` group only.
                 'constraints' => [
                     new NotBlank(message: 'alma_sylius.form.error.exclusion_message_required', groups: ['Default', 'sylius']),
+                    new Length(max: self::EXCLUSION_MESSAGE_MAX_LENGTH, maxMessage: 'alma_sylius.form.error.exclusion_message_too_long', groups: ['Default', 'sylius']),
                 ],
+                'attr' => ['maxlength' => self::EXCLUSION_MESSAGE_MAX_LENGTH],
             ]);
         }
     }
 
     /**
+     * @param FormInterface<mixed> $form
      * @return array<string, string>
      */
     private function collectExclusionMessages(FormInterface $form): array
@@ -613,11 +699,16 @@ final class AlmaGatewayConfigurationType extends AbstractType
     }
 
     /**
+     * A plan without a row (not allowed by Alma) keeps its persisted entry:
+     * the plugin never changes the merchant's enabled flag on its own.
+     *
+     * @param FormInterface<mixed> $form
      * @param array<string, array<string, mixed>> $feePlans
+     * @param array<string, array<string, mixed>> $previousOverrides
      *
      * @return array{0: array<string, array<string, mixed>>, 1: list<string>}
      */
-    private function collectOverrides(FormInterface $form, array $feePlans): array
+    private function collectOverrides(FormInterface $form, array $feePlans, array $previousOverrides): array
     {
         $overrides = [];
         $warnings = [];
@@ -628,6 +719,9 @@ final class AlmaGatewayConfigurationType extends AbstractType
             $maxField = 'fee_plan_override_max__' . $planKey;
 
             if (!$form->has($enabledField)) {
+                if (isset($previousOverrides[$planKey])) {
+                    $overrides[$planKey] = $previousOverrides[$planKey];
+                }
                 continue;
             }
 
